@@ -19,7 +19,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -40,18 +40,19 @@ jobs:
         run: |
           mkdir -p extracted
 
-          if ! find . -name settings.gradle.kts \
-            -o -name settings.gradle | grep -q .; then
+          if ! find . \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -not -path '*/.gradle/*' | grep -q .; then
 
             ZIP=$(find . -maxdepth 3 -type f \
               -iname '*.zip' -print -quit)
 
             if [ -z "$ZIP" ]; then
-              echo "ERROR: No project ZIP found!"
+              echo "ERROR: No Android project or ZIP found!"
               exit 1
             fi
 
-            echo "Extracting: $ZIP"
+            echo "Extracting $ZIP"
             unzip -oq "$ZIP" -d extracted
           fi
 
@@ -60,8 +61,7 @@ jobs:
         shell: bash
         run: |
           FILE=$(find . \
-            \( -name settings.gradle.kts \
-            -o -name settings.gradle \) \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
             -not -path '*/.gradle/*' \
             -print -quit)
 
@@ -72,7 +72,37 @@ jobs:
 
           DIR=$(dirname "$FILE")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Found project at: $DIR"
+
+          echo "Project found: $DIR"
+
+      - name: Enable AndroidX
+        shell: bash
+        run: |
+          PROPS="${{ steps.project.outputs.dir }}/gradle.properties"
+
+          touch "$PROPS"
+
+          grep -vE \
+            '^(android.useAndroidX|android.enableJetifier)=' \
+            "$PROPS" > "$PROPS.tmp" || true
+
+          mv "$PROPS.tmp" "$PROPS"
+
+          printf '\nandroid.useAndroidX=true\n' >> "$PROPS"
+          printf 'android.enableJetifier=true\n' >> "$PROPS"
+
+          echo "AndroidX enabled"
+
+      - name: Check Gradle configuration
+        shell: bash
+        run: |
+          cd "${{ steps.project.outputs.dir }}"
+
+          echo "Gradle properties:"
+          cat gradle.properties
+
+          echo "Project files:"
+          ls -la
 
       - name: Build Debug APK
         shell: bash
@@ -81,9 +111,9 @@ jobs:
 
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
-            ./gradlew --no-daemon clean assembleDebug
+            ./gradlew --no-daemon clean assembleDebug --stacktrace
           else
-            gradle --no-daemon clean assembleDebug
+            gradle --no-daemon clean assembleDebug --stacktrace
           fi
 
       - name: Locate APK
@@ -100,6 +130,7 @@ jobs:
           fi
 
           echo "path=$APK" >> "$GITHUB_OUTPUT"
+
           echo "APK found: $APK"
 
       - name: Upload APK
