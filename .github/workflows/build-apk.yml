@@ -1,0 +1,72 @@
+name: Build Securitate La Domiciliu APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract project ZIP
+        run: |
+          mkdir -p extracted
+          find . -maxdepth 2 -name '*.zip' -print0 | while IFS= read -r -d '' file; do
+            unzip -oq "$file" -d extracted
+          done
+
+      - name: Find Android project
+        id: project
+        run: |
+          FILE=$(find . -name settings.gradle.kts \
+            -not -path '*/.gradle/*' -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "Android project not found!"
+            exit 1
+          fi
+          echo "dir=$(dirname "$FILE")" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        run: |
+          gradle --no-daemon \
+            -p "${{ steps.project.outputs.dir }}" \
+            clean assembleDebug --stacktrace
+
+      - name: Find APK
+        id: apk
+        run: |
+          APK=$(find "${{ steps.project.outputs.dir }}" \
+            -name app-debug.apk -print -quit)
+          if [ -z "$APK" ]; then
+            echo "APK not found!"
+            exit 1
+          fi
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Securitate-La-Domiciliu-APK
+          path: ${{ steps.apk.outputs.path }}
